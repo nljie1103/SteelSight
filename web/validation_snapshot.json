@@ -1,0 +1,16 @@
+{
+  "source": "User-provided terminal output after train_steel_resnet18.py, 2026-10-09",
+  "is_independent_test": false,
+  "best_epoch": 14,
+  "validation_accuracy": 0.9944444444444445,
+  "validation_size": 360,
+  "class_names": ["Cr", "In", "PS", "Pa", "RS", "Sc"],
+  "confusion_matrix": [
+    [60, 0, 0, 0, 0, 0],
+    [0, 60, 0, 0, 0, 0],
+    [0, 0, 60, 0, 0, 0],
+    [0, 0, 0, 60, 0, 0],
+    [0, 0, 0, 0, 60, 0],
+    [0, 2, 0, 0, 0, 58]
+  ]
+}
