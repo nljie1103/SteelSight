@@ -1,0 +1,5 @@
+data/*.db
+data/images/
+data/training_runs/
+__pycache__/
+*.pyc
