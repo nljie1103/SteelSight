@@ -68,21 +68,23 @@ def _build(story):
     return out.getvalue()
 
 
-def _intro(title: str, count: int, validation: float):
-    return [para(title,"h1"), para("STEELSIGHT / NEU-CLS / RESNET18", "muted"), Spacer(1, 7),
+def _intro(title: str, count: int, validation: float | None, model_name: str = "ResNet18"):
+    return [para(title,"h1"), para(f"STEELSIGHT / NEU-CLS / {model_name.upper()}", "muted"), Spacer(1, 7),
             para(f"报告生成时间：{datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %z')}","muted"),
-            para(f"本次分析图片：{count} 张；课堂模型验证集准确率：{validation:.2%}（非独立测试集）", "muted"),
+            para(f"本次分析图片：{count} 张；" +
+                 (f"{model_name} 验证集准确率：{validation:.2%}（非独立测试集）" if validation is not None else "报告包含不同模型的历史结果，未提供统一准确率"), "muted"),
             Spacer(1, 10)]
 
 
-def _disclaimer():
+def _disclaimer(model_name="ResNet18"):
     return [Spacer(1, 13), para("使用说明与局限", "h2"),
-            para("本报告仅展示 ResNet18 六分类模型对整张图片的预测结果。Softmax 概率不等于结果正确率；"
+            para(f"本报告展示 {model_name} 六分类模型对整张图片的预测结果。Softmax 概率不等于结果正确率；"
                  "不支持无缺陷判定、缺陷定位、面积测量或工业验收。对未知来源图片请人工复核。", "muted")]
 
 
-def make_single_pdf(filename: str, result: dict[str, Any], original_image: Image.Image, validation: float) -> bytes:
-    story = _intro("钢材表面缺陷 · 单图分析报告", 1, validation)
+def make_single_pdf(filename: str, result: dict[str, Any], original_image: Image.Image, validation: float,
+                    model_name: str = "ResNet18") -> bytes:
+    story = _intro("钢材表面缺陷 · 单图分析报告", 1, validation, model_name)
     story += [para("检测结论", "h2"), para(f"文件：{filename}"),
               para(f"预测类别：{result['name']}（{result['code']} / {result['en']}）"),
               para(f"模型预测概率：{result['confidence']:.2%}    推理耗时：{result['inference_ms']:.1f} ms")]
@@ -99,12 +101,13 @@ def make_single_pdf(filename: str, result: dict[str, Any], original_image: Image
     for code, prob in sorted(result["probabilities"].items(), key=lambda x:x[1], reverse=True):
         rows.append([para(CLASS_DETAILS[code]["zh"], "cell"),para(code,"cell"),para(f"{prob:.2%}","cell")])
     story.append(_table(rows, [70*mm, 38*mm, 56*mm]))
-    story.extend(_disclaimer())
+    story.extend(_disclaimer(model_name))
     return _build(story)
 
 
-def make_batch_pdf(records: list[dict[str, Any]], validation: float, title: str = "钢材缺陷 · 批量检测报告") -> bytes:
-    story = _intro(title, len(records), validation)
+def make_batch_pdf(records: list[dict[str, Any]], validation: float | None, title: str = "钢材缺陷 · 批量检测报告",
+                   model_name: str = "ResNet18") -> bytes:
+    story = _intro(title, len(records), validation, model_name)
     if not records:
         story.append(para("没有可报告的检测结果。"))
         return _build(story)
@@ -121,5 +124,5 @@ def make_batch_pdf(records: list[dict[str, Any]], validation: float, title: str 
         rows.append([para(i,"cell"), para(str(row["文件名称"])[:75],"cell"),
                      para(row["预测类别"],"cell"), para(f"{float(row['预测概率(%)']):.2f}%", "cell")])
     story.append(_table(rows, [13*mm, 92*mm, 39*mm, 21*mm]))
-    story.extend(_disclaimer())
+    story.extend(_disclaimer(model_name))
     return _build(story)

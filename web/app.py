@@ -1,4 +1,4 @@
-"""SteelSight 2.0 - Offline NEU-CLS ResNet18 inspection studio (Streamlit)."""
+"""SteelSight 3.0 - Offline NEU-CLS three-model comparison platform (Streamlit)."""
 from __future__ import annotations
 
 import csv
@@ -31,13 +31,13 @@ WEB_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = WEB_DIR.parent
 DATASET_DIR = PROJECT_DIR / "NEU-CLS"
 MODEL_DIR = PROJECT_DIR / "trained_models"
-MODEL_PATH = MODEL_DIR / "steel_resnet18_best.pth"
-CONFIG_PATH = MODEL_DIR / "steel_resnet18_config.json"
+MODEL_TITLES = {"resnet18": "ResNet18 · 迁移学习", "cnn": "基础 CNN · 从零训练", "vgg19": "VGG19 · 迁移学习"}
+MODEL_SHORT = {"resnet18": "ResNet18", "cnn": "CNN", "vgg19": "VGG19"}
+MODEL_FILES = {key: (MODEL_DIR / f"steel_{key}_best.pth", MODEL_DIR / f"steel_{key}_config.json") for key in MODEL_TITLES}
 SNAPSHOT_PATH = WEB_DIR / "validation_snapshot.json"
 ALLOWED_TYPES = ["bmp", "png", "jpg", "jpeg", "webp"]
 MAX_BATCH = 30
-MODEL_LABEL = "NEU-CLS · ResNet18"
-NAV_ITEMS = ["总览看板", "智能识别", "批量分析", "检测记录", "模型中心"]
+NAV_ITEMS = ["总览看板", "智能识别", "多模型对比", "批量分析", "检测记录", "模型中心"]
 CATEGORY_COLOR = {"Cr":"#2a78d8", "In":"#14a2b8", "PS":"#7b77e5", "Pa":"#daa153", "RS":"#d47696", "Sc":"#3bb49f"}
 
 st.set_page_config(page_title="SteelSight | 钢材表面智能视觉", page_icon="🔷", layout="wide", initial_sidebar_state="expanded")
@@ -125,7 +125,7 @@ def section(tag, title, detail=""):
 def hero(title, subtitle, tag="STEELSIGHT · LOCAL AI VISION"):
     st.markdown(f'<div class="hero"><div class="hero-tag">{escape(tag)}</div>'
                 f'<h1>{escape(title)}</h1><p>{escape(subtitle)}</p>'
-                '<div class="pill">● 离线 CPU 推理　 ·　 NEU-CLS 六分类　 ·　 Streamlit 2.0</div></div>',
+                '<div class="pill">● 离线 CPU 推理　 ·　 NEU-CLS 六分类　 ·　 SteelSight 3.0</div></div>',
                 unsafe_allow_html=True)
 
 
@@ -133,23 +133,25 @@ def note(title: str, description: str):
     st.markdown(f'<div class="note-card"><strong>{escape(title)}</strong><p>{escape(description)}</p></div>', unsafe_allow_html=True)
 
 
-@st.cache_resource(show_spinner="正在加载本地 ResNet18 权重…")
+@st.cache_resource(show_spinner="正在加载本地分类模型…")
 def get_model(model_path: str, stamp: int, config_path: str, config_stamp: int):
     return load_model_bundle(Path(model_path), Path(config_path))
 
 
 @st.cache_data(show_spinner=False, max_entries=160)
-def infer_cached(payload: bytes, model_stamp: int, config_stamp: int):
-    return predict(payload, get_model(str(MODEL_PATH), model_stamp, str(CONFIG_PATH), config_stamp))
+def infer_cached(payload: bytes, model_key: str, stamp: int, cfg_stamp: int):
+    mp, cp = MODEL_FILES[model_key]
+    return predict(payload, get_model(str(mp), stamp, str(cp), cfg_stamp))
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
-def heatmap_cached(payload: bytes, model_stamp: int, config_stamp: int):
-    return gradcam_heatmap(payload, get_model(str(MODEL_PATH), model_stamp, str(CONFIG_PATH), config_stamp))
+def heatmap_cached(payload: bytes, model_key: str, stamp: int, cfg_stamp: int):
+    mp, cp = MODEL_FILES[model_key]
+    return gradcam_heatmap(payload, get_model(str(mp), stamp, str(cp), cfg_stamp))
 
 
 def model_signature() -> str:
-    return f"resnet18@{model_stamp}"
+    return f"{active_key}@{model_stamp}"
 
 
 def save_history(filename, payload, image, result, source="上传", batch_id=None):
@@ -252,63 +254,75 @@ def read_input(source_mode: str):
         return None
 
 
-# Initialize persistence and model metadata only once per rerun (no hidden uploads).
+# Discover trained models without pretending that missing checkpoints have been trained.
 initialize()
-model_stamp = MODEL_PATH.stat().st_mtime_ns if MODEL_PATH.is_file() else 0
-config_stamp = CONFIG_PATH.stat().st_mtime_ns if CONFIG_PATH.is_file() else 0
-st.session_state.setdefault("nav_page",NAV_ITEMS[0])
-st.session_state.setdefault("source_mode","上传图片")
-st.session_state.setdefault("record_enabled",True)
-st.session_state.setdefault("image_enabled",True)
+available = [key for key, (mp, _) in MODEL_FILES.items() if mp.is_file()]
+if available:
+    if st.session_state.get("model_choice") not in available:
+        st.session_state.model_choice = available[0]
+else:
+    st.session_state.pop("model_choice", None)
+st.session_state.setdefault("nav_page", NAV_ITEMS[0])
+st.session_state.setdefault("source_mode", "上传图片")
+st.session_state.setdefault("record_enabled", True)
+st.session_state.setdefault("image_enabled", True)
 
 with st.sidebar:
     st.markdown('<div class="brand"><span class="brand-icon">◈</span>SteelSight</div>'
-                '<div class="brand-sub">INDUSTRIAL VISION STUDIO</div>',unsafe_allow_html=True)
+                '<div class="brand-sub">INDUSTRIAL VISION STUDIO · 3.0</div>', unsafe_allow_html=True)
     st.divider()
-    st.radio("系统导航",NAV_ITEMS,key="nav_page",label_visibility="collapsed")
+    st.radio("系统导航", NAV_ITEMS, key="nav_page", label_visibility="collapsed")
+    st.divider()
+    st.markdown("**模型工作台**")
+    if available:
+        st.selectbox("当前识别模型", available, format_func=lambda k: MODEL_TITLES[k], key="model_choice")
+    for k, label in MODEL_TITLES.items():
+        st.caption(("✅ " if k in available else "◌ ") + label + (" · 已安装" if k in available else " · 待训练"))
     st.divider()
     st.markdown("**本地工作模式**")
-    st.toggle("保存检测历史",key="record_enabled",help="每次点击检测后写入本地 SQLite 数据库，不发送网络请求")
-    st.toggle("保存压缩图片预览",key="image_enabled",disabled=not st.session_state.record_enabled,
-              help="保存最长边不超过 1024 像素的 JPEG 预览；可在检测记录中删除")
-    if model_stamp:
-        st.success("ResNet18 权重文件已发现",icon="✅")
-    else:
-        st.error("模型权重未找到")
-    st.caption("处理设备：CPU  ·  离线推理")
-    st.caption("模型文件：`../trained_models/steel_resnet18_best.pth`")
+    st.toggle("保存检测历史", key="record_enabled", help="检测时将结果写入本地 SQLite，不发送外部服务")
+    st.toggle("保存压缩图片预览", key="image_enabled", disabled=not st.session_state.record_enabled)
+    st.caption("运行设备：CPU · 本地离线推理")
+    st.caption("权重目录：`../trained_models/`")
     st.divider()
-    st.caption("课堂项目5 · 仅用于教学和研究；不用于工业质量判定。")
+    st.caption("课堂项目5 · 仅限教学研究，不用于工业质量判定。")
 
-if not model_stamp:
-    section("SETUP REQUIRED","未找到模型文件","请保留项目5根目录中的 trained_models 文件夹，确保 web 与其同级。")
-    st.code(str(MODEL_PATH),language=None)
+if not available:
+    section("SETUP REQUIRED", "尚未检测到训练好的模型", "请先执行训练脚本，并把权重放在项目5/trained_models 目录。")
+    st.code(str(MODEL_DIR), language=None)
     st.stop()
 
+active_key = st.session_state.model_choice
+MODEL_PATH, CONFIG_PATH = MODEL_FILES[active_key]
+model_stamp = MODEL_PATH.stat().st_mtime_ns
+config_stamp = CONFIG_PATH.stat().st_mtime_ns if CONFIG_PATH.is_file() else 0
 try:
-    torch.set_num_threads(min(4,os.cpu_count() or 2))
-    bundle = get_model(str(MODEL_PATH),model_stamp,str(CONFIG_PATH),config_stamp)
-except Exception as e:
-    st.error("模型加载失败。请确认权重和 JSON 是本课程训练脚本生成的配套文件。")
-    st.exception(e)
+    torch.set_num_threads(min(4, os.cpu_count() or 2))
+    bundle = get_model(str(MODEL_PATH), model_stamp, str(CONFIG_PATH), config_stamp)
+except Exception as exc:
+    st.error(f"{MODEL_SHORT[active_key]} 模型加载失败，请检查对应权重与配置 JSON。")
+    st.exception(exc)
     st.stop()
+model_name = MODEL_SHORT[active_key]
 
 page = st.session_state.nav_page
 stats = overview_stats()
 
 if page == "总览看板":
-    hero("让钢材表面纹理，一目了然", "工业视觉课程展示平台：从 ResNet18 模型预测、批量检测、可解释性热力图，到本地历史与分析报告，所有识别均在当前电脑完成。")
+    hero("让钢材表面纹理，一目了然", "工业视觉课程展示平台：从 CNN / VGG19 / ResNet18 模型预测、同图对比、批量检测、可解释性热力图，到本地历史与分析报告，所有识别均在当前电脑完成。")
     a,b,c,d = st.columns(4,gap="small")
     a.metric("历史检测数量",f"{stats['total']:,}",help="已开启历史保存并成功记录的总数")
     b.metric("已识别的缺陷种类",f"{len(stats['categories'])} / 6")
-    c.metric("最佳验证集准确率",f"{bundle['validation_accuracy']:.2%}",help="360 张验证集，不是独立测试集")
-    d.metric("模型推理状态","CPU 已就绪")
+    c.metric("当前模型验证准确率",f"{bundle['validation_accuracy']:.2%}",help="这是模型选择用的验证集，不是独立测试集")
+    d.metric("已训练模型",f"{len(available)} / 3")
     st.write("")
     col1,col2=st.columns([1.08,.92],gap="large")
     with col1:
         st.subheader("快速开始")
         note("单张检测 · Single Inspection","上传一张钢材表面图片或选择课堂数据集内的样本，即可获得六类概率、Top-3 结果和 Grad-CAM 热力图。")
         st.button("开始单图检测  →",type="primary",use_container_width=True,on_click=nav_to,args=("智能识别",))
+        note("同图多模型 · Comparison", "同一张图交给多个已训练模型，比较分类结果、预测概率和 CPU 推理耗时。")
+        st.button("进入多模型对比  →",use_container_width=True,on_click=nav_to,args=("多模型对比",))
         note("批量分析 · Batch Processing","一次最多处理 30 张图片，显示类别占比、明细表并支持 CSV / JSON / PDF 报告。")
         st.button("进入批量检测  →",use_container_width=True,on_click=nav_to,args=("批量分析",))
     with col2:
@@ -355,14 +369,14 @@ elif page == "智能识别":
         else:
             filename,payload,image,source = None,None,None,None
             note("支持的格式", "JPG、JPEG、PNG、BMP、WebP；单张最多 20 MB，图像像素上限 2400 万。")
-        perform = st.button("✦ 运行 ResNet18 智能识别",type="primary",use_container_width=True,disabled=payload is None)
+        perform = st.button(f"✦ 运行 {model_name} 智能识别",type="primary",use_container_width=True,disabled=payload is None)
         if perform and payload is not None:
             try:
                 with st.spinner("正在执行本地模型推理…"):
-                    result=infer_cached(payload,model_stamp,config_stamp)
+                    result=infer_cached(payload,active_key,model_stamp,config_stamp)
                     record_id=save_history(filename,payload,image,result,source)
                     st.session_state.last_single={"digest":hashlib.sha256(payload).hexdigest(),
-                        "model_stamp":model_stamp,"result":result,"id":record_id,"filename":filename}
+                        "model_stamp":model_stamp,"model_key":active_key,"result":result,"id":record_id,"filename":filename}
                 st.toast("图片分析完成",icon="✅")
             except Exception as e:
                 st.error(f"检测未完成：{e}")
@@ -372,7 +386,7 @@ elif page == "智能识别":
         st.markdown("#### 02 / AI 识别结果")
         saved=st.session_state.get("last_single")
         is_current=(saved is not None and payload is not None and saved["digest"]==hashlib.sha256(payload).hexdigest()
-                    and saved["model_stamp"]==model_stamp)
+                    and saved["model_stamp"]==model_stamp and saved.get("model_key")==active_key)
         if is_current:
             result=saved["result"]
             st.markdown(f'<div class="result-card"><div class="label">AI CLASSIFICATION / TOP-1</div>'
@@ -392,13 +406,13 @@ elif page == "智能识别":
             top_three = sorted(result["probabilities"].items(),key=lambda x:x[1],reverse=True)[:3]
             st.markdown("**Top-3 候选类别：** " + "　 ·　 ".join(f"{CLASS_DETAILS[c]['zh']} {p:.1%}" for c,p in top_three))
             st.info("**纹理说明：** " + CLASS_DETAILS[result["code"]]["description"])
-            export = {"filename":filename,"detected_at":datetime.now().astimezone().isoformat(),"model":"ResNet18",
+            export = {"filename":filename,"detected_at":datetime.now().astimezone().isoformat(),"model":model_name,
                       "prediction":result,"warning":"Softmax probability is not calibrated accuracy"}
             ea,eb=st.columns(2)
             ea.download_button("↓ 下载 JSON",json.dumps(export,ensure_ascii=False,indent=2).encode("utf-8"),
                                "steel_single_result.json","application/json",use_container_width=True)
             try:
-                pdf_bytes=make_single_pdf(filename,result,image,bundle["validation_accuracy"])
+                pdf_bytes=make_single_pdf(filename,result,image,bundle["validation_accuracy"],model_name=model_name)
                 eb.download_button("↓ 下载 PDF 报告",pdf_bytes,"steel_single_report.pdf","application/pdf",use_container_width=True)
             except Exception as e:
                 eb.warning(f"PDF 生成失败：{e}")
@@ -406,11 +420,11 @@ elif page == "智能识别":
             note("等待检测", "在左侧上传钢材图片并点击运行。检测后，这里会展示类别名称、预测概率、详细概率分布、Top-3 和报告下载。")
     if is_current:
         st.divider()
-        section("EXPLAINABILITY", "Grad-CAM 可解释性分析", "通过 ResNet18 的最后卷积层计算模型关注区域；热力图不是缺陷分割掩码，也不代表缺陷边界。")
+        section("EXPLAINABILITY", "Grad-CAM 可解释性分析", f"通过 {model_name} 的卷积层计算模型关注区域；热力图不是缺陷分割掩码，也不代表缺陷边界。")
         if st.checkbox("生成关注热力图（CPU 下稍慢）",key="show_cam"):
             try:
                 with st.spinner("正在生成关注区域…"):
-                    heatmap=heatmap_cached(payload,model_stamp,config_stamp)
+                    heatmap=heatmap_cached(payload,active_key,model_stamp,config_stamp)
                 ca,cb=st.columns(2,gap="medium")
                 with ca:
                     st.image(image,caption="原始图像",use_container_width=True)
@@ -419,6 +433,90 @@ elif page == "智能识别":
                 st.download_button("↓ 下载 Grad-CAM PNG",heatmap,"steel_gradcam.png","image/png")
             except Exception as e:
                 st.warning(f"热力图计算失败：{e}")
+
+elif page == "多模型对比":
+    section("MULTI-MODEL STUDIO", "同图多模型智能对比",
+            "将同一张图分别交给已训练的 CNN / VGG19 / ResNet18，直观对比预测类别、六分类概率与推理时间。")
+    if len(available) < 2:
+        st.info("当前只有一个可用模型。请先运行项目5根目录中的 train_additional_models.py，训练基础 CNN 和 VGG19。已有 ResNet18 仍可正常使用。")
+    candidate_keys = st.multiselect("选择参与对比的模型",available,default=available,
+                                    format_func=lambda k:MODEL_TITLES[k])
+    src=st.radio("图片来源",["上传图片","数据集示例"],horizontal=True,key="compare_source")
+    if src == "数据集示例":
+        demos=gallery_files()
+        demo=st.selectbox("选择图片示例",list(demos),format_func=lambda c:f"{CLASS_DETAILS[c]['zh']} · {c}",key="compare_demo") if demos else None
+        cmp_file=demos.get(demo) if demo else None
+        cmp_payload=cmp_file.read_bytes() if cmp_file else None
+        cmp_filename=cmp_file.name if cmp_file else None
+        if cmp_payload: st.caption("来自 NEU-CLS 的图片可能已进入训练或验证集，不构成独立测试。")
+    else:
+        cmp_upload=st.file_uploader("上传一张钢材纹理图片",type=ALLOWED_TYPES,key="compare_upload")
+        cmp_payload=cmp_upload.getvalue() if cmp_upload else None
+        cmp_filename=cmp_upload.name if cmp_upload else None
+    if cmp_payload:
+        try:
+            pic=open_safe_image(cmp_payload)
+            st.image(pic,caption=cmp_filename,width=280)
+        except ValueError as err:
+            st.error(str(err))
+            cmp_payload=None
+    if st.button("✦ 对所有选中模型进行识别",type="primary",disabled=not cmp_payload or not candidate_keys,
+                 use_container_width=True):
+        outputs={}
+        for key in candidate_keys:
+            path, config_file = MODEL_FILES[key]
+            try:
+                with st.spinner(f"正在运行 {MODEL_SHORT[key]}…"):
+                    stamp=path.stat().st_mtime_ns
+                    conf_stamp=config_file.stat().st_mtime_ns if config_file.is_file() else 0
+                    outputs[key]=infer_cached(cmp_payload,key,stamp,conf_stamp)
+            except Exception as err:
+                st.error(f"{MODEL_SHORT[key]} 推理失败：{err}")
+        st.session_state.cmp_results={"hash":hashlib.sha256(cmp_payload).hexdigest(),
+                                      "results":outputs,"filename":cmp_filename}
+    last=st.session_state.get("cmp_results")
+    if last and cmp_payload and last["hash"]==hashlib.sha256(cmp_payload).hexdigest():
+        outputs=last["results"]
+        if outputs:
+            st.subheader("模型预测对比")
+            cols=st.columns(len(outputs))
+            rows=[]
+            for (key,result),col in zip(outputs.items(),cols):
+                with col:
+                    st.metric(MODEL_SHORT[key],result["name"],f"Top-1 {result['confidence']:.2%}",delta_color="off")
+                    st.caption(f"推理耗时：{result['inference_ms']:.1f} ms")
+                rows.append({"模型":MODEL_SHORT[key],"类别":result["name"],"代号":result["code"],
+                             "Top-1 概率":round(100*result["confidence"],2),
+                             "CPU 推理毫秒":result["inference_ms"]})
+            st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+            heat=pd.DataFrame({MODEL_SHORT[key]:[100*result["probabilities"][code] for code in CLASS_DETAILS]
+                               for key,result in outputs.items()},index=[CLASS_DETAILS[code]["zh"] for code in CLASS_DETAILS])
+            fig=px.imshow(heat.values,x=list(heat.columns),y=list(heat.index),text_auto=".1f",
+                          color_continuous_scale="Blues",aspect="auto",labels={"color":"概率 %"})
+            fig.update_layout(height=380,margin=dict(l=10,r=10,t=25,b=15),xaxis_title="模型",yaxis_title="缺陷类别")
+            st.plotly_chart(fig,use_container_width=True)
+            st.download_button("↓ 下载多模型对比 CSV",csv_bytes(rows),"steel_models_compare.csv","text/csv")
+            st.caption("Softmax 概率不等于校准后的真实性能；不同模型的概率和单次运行耗时不能直接当作严格性能基准。")
+    st.divider()
+    st.subheader("模型配置和验证表现")
+    comparison_rows=[]
+    for key,title in MODEL_TITLES.items():
+        mp,cp=MODEL_FILES[key]
+        if mp.is_file():
+            try:
+                cfg=json.loads(cp.read_text(encoding="utf-8")) if cp.is_file() else {}
+                comparison_rows.append({"模型":MODEL_SHORT[key],"状态":"已训练",
+                    "最佳验证准确率":f"{cfg['validation_accuracy']:.2%}" if 'validation_accuracy' in cfg else "未记录",
+                    "最佳 Epoch":cfg.get("best_epoch","未记录"),
+                    "可训练参数量":cfg.get("trainable_parameters","未记录")})
+            except (OSError,ValueError,KeyError):
+                comparison_rows.append({"模型":MODEL_SHORT[key],"状态":"配置有误",
+                                        "最佳验证准确率":"—","最佳 Epoch":"—","可训练参数量":"—"})
+        else:
+            comparison_rows.append({"模型":MODEL_SHORT[key],"状态":"待训练",
+                                    "最佳验证准确率":"—","最佳 Epoch":"—","可训练参数量":"—"})
+    st.dataframe(pd.DataFrame(comparison_rows),hide_index=True,use_container_width=True)
+    st.caption("所有模型使用同一 NEU-CLS 80/20 分层划分（随机种子 42）。这些都是模型选择后的验证集成绩，不是独立测试集成绩。")
 
 elif page == "批量分析":
     section("BATCH PROCESSING","批量图像分析",f"一次支持最多 {MAX_BATCH} 张图像，自动执行模型推理、分类统计和报告导出。")
@@ -436,7 +534,7 @@ elif page == "批量分析":
             try:
                 blob=item.getvalue()
                 pic=open_safe_image(blob)
-                output=infer_cached(blob,model_stamp,config_stamp)
+                output=infer_cached(blob,active_key,model_stamp,config_stamp)
                 save_history(item.name,blob,pic,output,source="批量上传",batch_id=batch_id)
                 results.append(row_result(item.name,output))
                 if len(previews)<6:
@@ -448,11 +546,11 @@ elif page == "批量分析":
             progress.progress((i+1)/len(uploaded),text=f"已处理 {i+1} / {len(uploaded)}")
         progress.empty()
         st.session_state.last_batch={"key":[(x.name,hashlib.sha256(x.getvalue()).hexdigest()) for x in uploaded],
-                                      "model_stamp":model_stamp,"results":results,"errors":errors,"previews":previews}
+                                      "model_stamp":model_stamp,"model_key":active_key,"results":results,"errors":errors,"previews":previews}
         st.toast(f"批量完成：成功 {len(results)} / {len(uploaded)}",icon="✅")
     batch=st.session_state.get("last_batch")
     current_key=[(x.name,hashlib.sha256(x.getvalue()).hexdigest()) for x in uploaded] if eligible else None
-    if batch and current_key==batch["key"] and batch["model_stamp"]==model_stamp:
+    if batch and current_key==batch["key"] and batch["model_stamp"]==model_stamp and batch.get("model_key")==active_key:
         rows=batch["results"]
         errors=batch["errors"]
         if rows:
@@ -485,7 +583,7 @@ elif page == "批量分析":
             e2.download_button("↓ JSON 结果",json.dumps({"results":rows,"errors":errors},ensure_ascii=False,indent=2).encode("utf-8"),
                                "steel_batch_results.json","application/json",use_container_width=True)
             try:
-                e3.download_button("↓ PDF 分析报告",make_batch_pdf(rows,bundle["validation_accuracy"]),
+                e3.download_button("↓ PDF 分析报告",make_batch_pdf(rows,bundle["validation_accuracy"],model_name=model_name),
                                    "steel_batch_report.pdf","application/pdf",use_container_width=True)
             except Exception as exc:
                 e3.warning(f"PDF 生成失败：{exc}")
@@ -520,7 +618,7 @@ elif page == "检测记录":
             b.download_button("↓ 导出历史 PDF",make_batch_pdf([
                 {"文件名称":r["filename"],"预测代码":r["category_code"],
                  "预测类别":r["category_name"],"预测概率(%)":r["confidence"]*100} for r in records[:300]],
-                 bundle["validation_accuracy"],title="SteelSight · 历史检测报告（最多 300 条）"),
+                 None,title="SteelSight · 历史检测报告（最多 300 条）",model_name="混合模型"),
                  "steel_history.pdf","application/pdf",use_container_width=True)
         except Exception as e:
             b.warning(f"报告导出失败：{e}")
@@ -556,11 +654,11 @@ elif page == "检测记录":
 else:
     section("MODEL INTELLIGENCE","模型评估与技术说明","展示训练脚本生成的真实历史数据、类别说明和推理配置。此页面不会重新训练模型。")
     k1,k2,k3,k4=st.columns(4)
-    k1.metric("模型架构","ResNet18")
+    k1.metric("模型架构",model_name)
     k2.metric("最佳验证准确率",f"{bundle['validation_accuracy']:.2%}")
     k3.metric("最佳训练轮次",str(bundle["best_epoch"]))
     k4.metric("输出类别","6")
-    st.warning("99.44% 来自模型选择时使用的验证集（360 张），不能等同于独立测试集表现或真实生产环境准确率。")
+    st.warning("上方准确率来自用于选择最佳轮次的验证集（360 张），并非独立测试集或真实工业准确率。")
     config=bundle.get("config") or {}
     history=config.get("history",[])
     if history:
@@ -590,7 +688,7 @@ else:
             st.dataframe(frame,hide_index=True,use_container_width=True)
     else:
         st.info("配置文件未提供训练历史，因此暂时不展示训练曲线。")
-    if SNAPSHOT_PATH.is_file():
+    if active_key == "resnet18" and SNAPSHOT_PATH.is_file():
         try:
             snapshot=json.loads(SNAPSHOT_PATH.read_text("utf-8"))
             matches=(snapshot["class_names"]==bundle["classes"] and
@@ -610,7 +708,32 @@ else:
                 st.caption("本地混淆矩阵快照不属于当前模型版本，已自动隐藏，避免展示错误评价结果。")
         except (ValueError,KeyError,TypeError):
             st.caption("模型评价快照不可读取。")
+    if active_key != "resnet18":
+        metrics = config.get("metrics", {})
+        if metrics.get("confusion_matrix"):
+            st.subheader(f"{model_name} · 验证集混淆矩阵")
+            st.caption("来自训练脚本在最佳验证模型上的真实预测；不是独立测试集结果。")
+            matrix=np.asarray(metrics["confusion_matrix"],dtype=int)
+            labels=[CLASS_DETAILS[c]["zh"] for c in bundle["classes"]]
+            fig=px.imshow(matrix,x=labels,y=labels,text_auto=True,color_continuous_scale="Blues",aspect="auto")
+            fig.update_layout(height=390,margin=dict(l=10,r=10,t=25,b=10),
+                              xaxis_title="预测类别",yaxis_title="真实类别",coloraxis_showscale=False)
+            st.plotly_chart(fig,use_container_width=True)
+            m1,m2,m3=st.columns(3)
+            m1.metric("宏平均 Precision",f"{metrics['precision_macro']:.2%}")
+            m2.metric("宏平均 Recall",f"{metrics['recall_macro']:.2%}")
+            m3.metric("宏平均 F1",f"{metrics['f1_macro']:.2%}")
     st.divider()
+    st.subheader("课堂三模型概况")
+    rows=[]
+    for key,title in MODEL_TITLES.items():
+        path,cfg_path=MODEL_FILES[key]
+        cfg=json.loads(cfg_path.read_text("utf-8")) if cfg_path.is_file() else {}
+        rows.append({"模型":MODEL_SHORT[key],"训练状态":"已保存" if path.is_file() else "待训练",
+                     "验证准确率":f"{cfg['validation_accuracy']:.2%}" if 'validation_accuracy' in cfg and path.is_file() else "—",
+                     "最佳轮次":cfg.get("best_epoch","—") if path.is_file() else "—"})
+    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    st.caption("基础 CNN、VGG19 只有训练并导出权重后才会出现实际成绩。")
     st.subheader("类别字典 · NEU-CLS")
     descriptions=[{"代码":c,"中文类别":CLASS_DETAILS[c]["zh"],"英文类别":CLASS_DETAILS[c]["en"],
                    "特征说明":CLASS_DETAILS[c]["description"]} for c in bundle["classes"]]
@@ -618,19 +741,19 @@ else:
     st.subheader("模型处理流程")
     c1,c2,c3,c4=st.columns(4)
     for col,title,desc in zip((c1,c2,c3,c4),
-                              ("01 · 输入图像","02 · 预处理","03 · ResNet18","04 · 六分类结果"),
+                              ("01 · 输入图像","02 · 预处理",f"03 · {model_name}","04 · 六分类结果"),
                               ("NEU-CLS / 上传文件","灰度 → 224×224 → 归一化","ImageNet 特征提取 + 分类头","Softmax 概率 + Top-1")):
         with col: note(title,desc)
     with st.expander("详细技术参数",expanded=True):
         st.write(f"**输入通道：** 1（灰度）　|　**输入尺寸：** {bundle['size'][0]}×{bundle['size'][1]}")
         st.write(f"**归一化均值：** {bundle['mean']}　|　**标准差：** {bundle['std']}")
-        st.write("**训练方式：** 基于 ImageNet 预训练的 ResNet18 冻结特征提取，使用 Adam 训练六分类线性层。")
+        st.write("**训练方式：** " + str(config.get("training") or ("基础 CNN 从零训练" if active_key == "cnn" else "冻结 ImageNet 预训练特征，训练分类层")))
         st.write("**训练数据：** NEU-CLS 共 1800 张，按类别分层划分 1440 张训练、360 张验证（80:20）。")
         st.write("**推理环境：** Python 3.14 / PyTorch CPU / Streamlit；推理不需要外部云端服务。")
-        st.write("**模型权重：** `项目5/trained_models/steel_resnet18_best.pth`")
+        st.write(f"**模型权重：** `项目5/trained_models/{MODEL_PATH.name}`")
         st.write("**限制：** 本模型是整图缺陷分类器，不支持正常无缺陷判定、缺陷定位或工业质量认证。")
     with st.expander("查看原始模型配置 JSON"):
         st.json(config)
 
 st.divider()
-st.caption("SteelSight 2.0 · 项目5 钢材表面缺陷六分类 · 本地离线实验平台 · Streamlit × PyTorch")
+st.caption("SteelSight 3.0 · 项目5 钢材表面缺陷六分类 · 本地离线实验平台 · Streamlit × PyTorch")

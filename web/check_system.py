@@ -1,44 +1,35 @@
-"""Verify the local SteelSight model and installed Python dependencies."""
-from __future__ import annotations
-
-import sys
+"""Check SteelSight 3.0 dependencies and all available trained models."""
 from pathlib import Path
+import sys
 
-BASE = Path(__file__).resolve().parent
-ROOT = BASE.parent
-MODEL = ROOT / "trained_models" / "steel_resnet18_best.pth"
-CONFIG = ROOT / "trained_models" / "steel_resnet18_config.json"
-DATA = ROOT / "NEU-CLS"
-
-print("SteelSight 2.0 / Local health check")
-print("Python:", sys.executable)
-print("Project directory:", ROOT)
-print("Model:", "OK" if MODEL.is_file() else "MISSING", MODEL)
-print("Configuration:", "OK" if CONFIG.is_file() else "MISSING")
-print("Dataset:", "OK" if DATA.is_dir() else "NOT FOUND (optional for uploads)")
-
-try:
-    import streamlit, plotly, reportlab, torch, torchvision
-    print("Streamlit:",streamlit.__version__)
-    print("Torch:",torch.__version__)
-    print("Torchvision:",torchvision.__version__)
-    print("Plotly:",plotly.__version__)
-    print("ReportLab:",reportlab.Version)
-except ImportError as exc:
-    print("ERROR: Missing dependencies:",exc)
-    raise SystemExit(2)
-
-if not MODEL.is_file() or not CONFIG.is_file():
-    raise SystemExit("ERROR: Copy the already trained model files into Project5/trained_models (not web).")
-
+WEB = Path(__file__).resolve().parent
+ROOT = WEB.parent
+sys.path.insert(0,str(WEB))
+print("SteelSight 3.0 / Local self-check")
+print("Python:",sys.executable)
+for module in ("streamlit","torch","torchvision","pandas","numpy","plotly","reportlab","sklearn"):
+    try:
+        imported=__import__(module)
+        print(f"  {module}: OK ({getattr(imported, '__version__', 'installed')})")
+    except ImportError as err:
+        print(f"  {module}: MISSING ({err})")
+        raise SystemExit(2)
 from steel_core import load_model_bundle
-try:
-    bundle = load_model_bundle(MODEL,CONFIG)
-except Exception as exc:
-    print("ERROR: Model load failed:",type(exc).__name__,str(exc))
-    raise SystemExit(3)
-
-print("Class order:",bundle["classes"])
-print("Validation accuracy:",f"{bundle['validation_accuracy']:.2%}")
-print("Model load: OK")
-print("Ready to start: python -m streamlit run web/app.py")
+ready=0
+for arch in ("resnet18","cnn","vgg19"):
+    mp=ROOT/"trained_models"/f"steel_{arch}_best.pth"
+    cp=ROOT/"trained_models"/f"steel_{arch}_config.json"
+    if not mp.exists():
+        print(f"  {arch}: Not trained (web still works if another model is available)")
+        continue
+    try:
+        model=load_model_bundle(mp,cp)
+        ready+=1
+        print(f"  {arch}: OK | classes={model['classes']} | val={model['validation_accuracy']:.2%}")
+    except Exception as err:
+        print(f"  {arch}: BROKEN: {err}")
+        raise SystemExit(3)
+print(f"Available: {ready}/3 models")
+if not ready:
+    raise SystemExit("ERROR: no usable trained model found")
+print("Web ready: python -m streamlit run web/app.py")

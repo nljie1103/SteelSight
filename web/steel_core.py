@@ -17,7 +17,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image, ImageOps, UnidentifiedImageError
 from torch import nn
-from torchvision import models, transforms
+from torchvision import transforms
+from model_defs import build_model
 
 CLASS_DETAILS: dict[str, dict[str, str]] = {
     "Cr": {"zh": "裂纹", "en": "Crazing", "description": "表面细小、交错或网状裂纹。"},
@@ -36,8 +37,8 @@ def load_model_bundle(model_path: Path, config_path: Path | None = None) -> dict
     if not model_path.is_file():
         raise FileNotFoundError(f"找不到模型权重：{model_path}")
     ckpt = torch.load(str(model_path), map_location="cpu", weights_only=True)
-    if not isinstance(ckpt, dict) or ckpt.get("architecture") != "resnet18":
-        raise ValueError("模型文件不是本项目训练脚本生成的 ResNet18 checkpoint。")
+    if not isinstance(ckpt, dict) or ckpt.get("architecture") not in {"resnet18", "cnn", "vgg19"}:
+        raise ValueError("模型权重文件不是 SteelSight 支持的三种模型 checkpoint。")
     class_names = ckpt.get("class_names")
     if not isinstance(class_names, list) or len(class_names) != 6:
         raise ValueError("模型中的类别信息无效，预期为 6 个类别。")
@@ -53,9 +54,8 @@ def load_model_bundle(model_path: Path, config_path: Path | None = None) -> dict
     if not isinstance(mean, list) or not isinstance(std, list) or len(mean) != 1 or len(std) != 1 or float(std[0]) == 0:
         raise ValueError("模型归一化参数不合法。")
 
-    network = models.resnet18(weights=None)
-    network.conv1 = nn.Conv2d(1, 64, kernel_size=7, stride=2, padding=3, bias=False)
-    network.fc = nn.Linear(network.fc.in_features, len(class_names))
+    architecture = ckpt["architecture"]
+    network = build_model(architecture, len(class_names))
     network.load_state_dict(ckpt["model_state_dict"], strict=True)
     network.eval()
     for param in network.parameters():
@@ -68,6 +68,7 @@ def load_model_bundle(model_path: Path, config_path: Path | None = None) -> dict
             raise ValueError("JSON 配置中的类别顺序与模型权重不一致，请检查 trained_models 目录。")
     return {
         "model": network,
+        "architecture": architecture,
         "classes": class_names,
         "size": size,
         "mean": [float(x) for x in mean],
@@ -124,22 +125,37 @@ def predict(content: bytes, bundle: dict[str, Any]) -> dict[str, Any]:
 
 
 def gradcam_heatmap(content: bytes, bundle: dict[str, Any], target_code: str | None = None) -> bytes:
-    """Optional Grad-CAM for ResNet18 layer4. Attention hint, not segmentation."""
+    """Grad-CAM image for any of the 3 supported networks; not a segmentation mask.
+
+    Uses a manual forward graph rather than hooks on globally cached models.
+    """
     image = open_safe_image(content)
     model = bundle["model"]
     data = make_transform(bundle)(image).unsqueeze(0).requires_grad_(True)
+    architecture = bundle["architecture"]
 
-    # Manual torchvision ResNet18 forward avoids global hooks on cached model.
-    x = model.conv1(data)
-    x = model.bn1(x)
-    x = model.relu(x)
-    x = model.maxpool(x)
-    x = model.layer1(x)
-    x = model.layer2(x)
-    x = model.layer3(x)
-    activation = model.layer4(x)
-    pooled = model.avgpool(activation)
-    logits = model.fc(torch.flatten(pooled, 1))
+    if architecture == "resnet18":
+        x = model.maxpool(model.relu(model.bn1(model.conv1(data))))
+        x = model.layer3(model.layer2(model.layer1(x)))
+        activation = model.layer4(x)
+        logits = model.fc(torch.flatten(model.avgpool(activation), 1))
+    elif architecture == "cnn":
+        x = model.conv2(model.conv1(data))
+        activation = model.conv3[1](model.conv3[0](x))
+        logits = model.fc(model.conv3[2](activation))
+    elif architecture == "vgg19":
+        x = data
+        last_conv_index = max(i for i, layer in enumerate(model.features) if isinstance(layer, nn.Conv2d))
+        activation = None
+        for i, layer in enumerate(model.features):
+            x = layer(x)
+            if i == last_conv_index:
+                activation = x
+        assert activation is not None
+        logits = model.classifier(torch.flatten(model.avgpool(x), 1))
+    else:
+        raise ValueError("Unsupported architecture for Grad-CAM")
+
     target = int(logits.argmax(dim=1).item()) if target_code is None else bundle["classes"].index(target_code)
     grads = torch.autograd.grad(logits[0, target], activation)[0]
     weights = grads.mean(dim=(2, 3), keepdim=True)
@@ -148,7 +164,6 @@ def gradcam_heatmap(content: bytes, bundle: dict[str, Any], target_code: str | N
     heat = heat.detach().cpu().numpy()
     heat = (heat - heat.min()) / (np.ptp(heat) + 1e-7)
 
-    # Self-contained inferno-like heat colors without matplotlib dependency.
     stops = np.array([
         [0.00, 26, 14, 62], [0.25, 95, 22, 109],
         [0.50, 194, 51, 54], [0.75, 250, 146, 35], [1.00, 252, 250, 164],
