@@ -1,1 +1,0 @@
-# Streamlit app local data. Retain this file, do not commit personal history.

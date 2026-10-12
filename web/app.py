@@ -1,4 +1,4 @@
-"""SteelSight 3.0 - Offline NEU-CLS three-model comparison platform (Streamlit)."""
+"""SteelSight 3.1 - Offline NEU-CLS three-model comparison platform (Streamlit)."""
 from __future__ import annotations
 
 import csv
@@ -37,7 +37,7 @@ MODEL_FILES = {key: (MODEL_DIR / f"steel_{key}_best.pth", MODEL_DIR / f"steel_{k
 SNAPSHOT_PATH = WEB_DIR / "validation_snapshot.json"
 ALLOWED_TYPES = ["bmp", "png", "jpg", "jpeg", "webp"]
 MAX_BATCH = 30
-NAV_ITEMS = ["总览看板", "智能识别", "多模型对比", "批量分析", "检测记录", "模型中心"]
+NAV_ITEMS = ["总览看板", "智能识别", "多模型对比", "批量分析", "检测记录", "模型训练", "模型中心"]
 CATEGORY_COLOR = {"Cr":"#2a78d8", "In":"#14a2b8", "PS":"#7b77e5", "Pa":"#daa153", "RS":"#d47696", "Sc":"#3bb49f"}
 
 st.set_page_config(page_title="SteelSight | 钢材表面智能视觉", page_icon="🔷", layout="wide", initial_sidebar_state="expanded")
@@ -125,7 +125,7 @@ def section(tag, title, detail=""):
 def hero(title, subtitle, tag="STEELSIGHT · LOCAL AI VISION"):
     st.markdown(f'<div class="hero"><div class="hero-tag">{escape(tag)}</div>'
                 f'<h1>{escape(title)}</h1><p>{escape(subtitle)}</p>'
-                '<div class="pill">● 离线 CPU 推理　 ·　 NEU-CLS 六分类　 ·　 SteelSight 3.0</div></div>',
+                '<div class="pill">● 离线 CPU 推理　 ·　 NEU-CLS 六分类　 ·　 SteelSight 3.1</div></div>',
                 unsafe_allow_html=True)
 
 
@@ -287,8 +287,13 @@ with st.sidebar:
     st.divider()
     st.caption("课堂项目5 · 仅限教学研究，不用于工业质量判定。")
 
+if st.session_state.nav_page == "模型训练":
+    from training_ui import render as render_training
+    render_training()
+    st.stop()
+
 if not available:
-    section("SETUP REQUIRED", "尚未检测到训练好的模型", "请先执行训练脚本，并把权重放在项目5/trained_models 目录。")
+    section("SETUP REQUIRED", "尚未检测到训练好的模型", "请切换到左侧「模型训练」开始训练。权重将自动保存到项目5/trained_models。")
     st.code(str(MODEL_DIR), language=None)
     st.stop()
 
@@ -323,6 +328,8 @@ if page == "总览看板":
         st.button("开始单图检测  →",type="primary",use_container_width=True,on_click=nav_to,args=("智能识别",))
         note("同图多模型 · Comparison", "同一张图交给多个已训练模型，比较分类结果、预测概率和 CPU 推理耗时。")
         st.button("进入多模型对比  →",use_container_width=True,on_click=nav_to,args=("多模型对比",))
+        note("模型训练 · Training Lab", "在网页中选择 CNN、VGG19 或 ResNet18，实时查看训练曲线，自动保存最佳权重。")
+        st.button("打开模型训练中心  →",use_container_width=True,on_click=nav_to,args=("模型训练",))
         note("批量分析 · Batch Processing","一次最多处理 30 张图片，显示类别占比、明细表并支持 CSV / JSON / PDF 报告。")
         st.button("进入批量检测  →",use_container_width=True,on_click=nav_to,args=("批量分析",))
     with col2:
@@ -438,7 +445,7 @@ elif page == "多模型对比":
     section("MULTI-MODEL STUDIO", "同图多模型智能对比",
             "将同一张图分别交给已训练的 CNN / VGG19 / ResNet18，直观对比预测类别、六分类概率与推理时间。")
     if len(available) < 2:
-        st.info("当前只有一个可用模型。请先运行项目5根目录中的 train_additional_models.py，训练基础 CNN 和 VGG19。已有 ResNet18 仍可正常使用。")
+        st.info("当前只有一个可用模型。请点击左侧「模型训练」，直接在网页训练基础 CNN 和 VGG19；已有 ResNet18 可以继续使用。")
     candidate_keys = st.multiselect("选择参与对比的模型",available,default=available,
                                     format_func=lambda k:MODEL_TITLES[k])
     src=st.radio("图片来源",["上传图片","数据集示例"],horizontal=True,key="compare_source")
@@ -756,4 +763,4 @@ else:
         st.json(config)
 
 st.divider()
-st.caption("SteelSight 3.0 · 项目5 钢材表面缺陷六分类 · 本地离线实验平台 · Streamlit × PyTorch")
+st.caption("SteelSight 3.1 · 项目5 钢材表面缺陷六分类 · 本地离线实验平台 · Streamlit × PyTorch")

@@ -1,1 +1,0 @@
-SteelSight 3.0 完整版：先停止旧网页，备份 web/data（如需），仅删除旧 web；把本包 web 文件夹和 train_additional_models.py 一起解压到项目5根目录。请阅读 web/使用说明.md。已有 trained_models/steel_resnet18_best.pth 不需要移动。

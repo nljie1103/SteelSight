@@ -1,11 +1,11 @@
-"""Check SteelSight 3.0 dependencies and all available trained models."""
+"""Check SteelSight 3.1 dependencies and all available trained models."""
 from pathlib import Path
 import sys
 
 WEB = Path(__file__).resolve().parent
 ROOT = WEB.parent
 sys.path.insert(0,str(WEB))
-print("SteelSight 3.0 / Local self-check")
+print("SteelSight 3.1 / Local self-check")
 print("Python:",sys.executable)
 for module in ("streamlit","torch","torchvision","pandas","numpy","plotly","reportlab","sklearn"):
     try:
@@ -31,5 +31,7 @@ for arch in ("resnet18","cnn","vgg19"):
         raise SystemExit(3)
 print(f"Available: {ready}/3 models")
 if not ready:
-    raise SystemExit("ERROR: no usable trained model found")
+    print("No trained models available yet. Open the Training Center in the web UI.")
+from training_manager import list_jobs
+print("Training center available, previous jobs:", len(list_jobs()))
 print("Web ready: python -m streamlit run web/app.py")
