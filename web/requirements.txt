@@ -1,0 +1,9 @@
+# SteelSight web requirements (for the user's global Python 3.14 environment)
+# Interpreter: C:\Dev\python\python314\python.exe
+# PyTorch CPU wheels are available via https://download.pytorch.org/whl/cpu
+streamlit>=1.42
+pandas>=2.2
+numpy>=2.0
+pillow>=10.0
+torch>=2.6
+torchvision>=0.21

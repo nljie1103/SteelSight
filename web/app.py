@@ -17,7 +17,7 @@ from PIL import Image
 from steel_core import CLASS_DETAILS, gradcam_heatmap, load_model_bundle, open_safe_image, predict
 
 ROOT = Path(__file__).resolve().parent
-MODEL_DIR = ROOT / "trained_models"
+MODEL_DIR = ROOT.parent / "trained_models"  # web 上一级：项目5/trained_models
 MODEL_PATH = MODEL_DIR / "steel_resnet18_best.pth"
 CONFIG_PATH = MODEL_DIR / "steel_resnet18_config.json"
 ALLOWED_TYPES = ["jpg", "jpeg", "png", "bmp", "webp"]
@@ -173,7 +173,7 @@ with st.sidebar:
 if not model_ready:
     st.error("还没有找到训练好的模型文件，无法进行识别。")
     st.code(str(MODEL_PATH), language=None)
-    st.info("将已训练的 steel_resnet18_best.pth 和 steel_resnet18_config.json 放入当前目录的 trained_models 文件夹，然后刷新本页。")
+    st.info("模型应位于 web 上一级（项目5根目录）的 trained_models 文件夹中，不需要复制进 web。确认文件存在后刷新本页。")
     st.stop()
 
 try:
@@ -347,8 +347,8 @@ else:
     class_rows = [{"类别代码": code, "中文名称": CLASS_DETAILS[code]["zh"], "英文名称": CLASS_DETAILS[code]["en"], "缺陷描述": CLASS_DETAILS[code]["description"]} for code in bundle["classes"]]
     st.dataframe(pd.DataFrame(class_rows), hide_index=True, use_container_width=True)
     with st.expander("模型文件与技术参数", expanded=True):
-        st.write("**模型权重：** `trained_models/steel_resnet18_best.pth`")
-        st.write("**模型配置：** `trained_models/steel_resnet18_config.json`")
+        st.write("**模型权重：** `../trained_models/steel_resnet18_best.pth`")
+        st.write("**模型配置：** `../trained_models/steel_resnet18_config.json`")
         st.write(f"**输入尺寸：** {bundle['size'][0]} × {bundle['size'][1]}")
         st.write("**预处理：** 转灰度图 → Resize → ToTensor → Normalize(mean=0.5, std=0.5)")
         st.write("**推理：** CPU / PyTorch / Softmax")
